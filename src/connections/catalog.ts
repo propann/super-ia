@@ -178,7 +178,7 @@ const seeds: Seed[] = [
 export function defaultConnections(now = new Date().toISOString()): AiConnection[] {
   return seeds.map((seed) => ({
     ...seed,
-    enabled: true,
+    enabled: false,
     args: [],
     requiredEnv: seed.requiredEnv ?? [],
     createdAt: now,
