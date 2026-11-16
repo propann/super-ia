@@ -108,6 +108,9 @@ function parseCookies(header: string | undefined): Record<string, string> {
 
 type ChatMessage = { role: string; content: string; tool_calls?: any[]; tool_name?: string };
 
+// Catalogue des outils exposés aux modèles locaux (function calling Ollama).
+// Tout outil ajouté ici doit rester en lecture seule ou strictement cantonné
+// (voir runChatTool et docs/WEB.md « Outils du chat local »).
 const CHAT_TOOLS = [
   { type: "function", function: { name: "list_files", description: "Lister le workspace courant", parameters: { type: "object", properties: { path: { type: "string" } }, additionalProperties: false } } },
   { type: "function", function: { name: "read_file", description: "Lire un fichier texte du workspace", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false } } },
@@ -153,6 +156,8 @@ async function callMotherRackTool(name: string, args: any): Promise<string> {
     clearTimeout(timer);
   }
 }
+
+// --- Outils web (lecture seule d'Internet) : anti-SSRF, tailles et délais plafonnés ---
 
 export function isPrivateIp(ip: string): boolean {
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
@@ -271,6 +276,9 @@ export async function webSearch(rawQuery: string): Promise<string> {
     clearTimeout(timer);
   }
 }
+
+// --- Outils locaux : recherche/lecture (workspace, coffre), infos système read-only,
+// calculatrice sandboxée, et inbox_save (seule écriture, jamais d'écrasement) ---
 
 export function calcSafe(expression: string): string {
   const e = String(expression ?? "").trim().slice(0, 200);
