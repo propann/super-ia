@@ -30,9 +30,9 @@ const MAX_CHAT_TEMPERATURE = 1;
 const LOCAL_CHAT_TIMEOUT_MS = 180_000;
 const LOCAL_CHAT_NUM_CTX = 8_192;
 const RACK_BRIDGE_URL = "http://127.0.0.1:8765/api/rack/internal/call";
-const WEB_TOOL_TIMEOUT_MS = 12_000;
-const WEB_FETCH_MAX_BYTES = 256 * 1024;
-const WEB_FETCH_MAX_CHARS = 20_000;
+const WEB_TOOL_TIMEOUT_MS = 15_000;
+const WEB_FETCH_MAX_BYTES = 2 * 1024 * 1024;
+const WEB_FETCH_MAX_CHARS = 30_000;
 const WEB_SEARCH_MAX_RESULTS = 8;
 const SEARCH_MAX_RESULTS = 100;
 const SEARCH_MAX_PATTERN = 200;
@@ -119,7 +119,7 @@ const CHAT_TOOLS = [
   { type: "function", function: { name: "mother_search_articles", description: "Rechercher dans les articles déjà collectés par la veille MU-TH-UR, sans lancer de collecte ni ouvrir de lien", parameters: { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: 120 }, limit: { type: "integer", minimum: 1, maximum: 20 } }, required: ["query"], additionalProperties: false } } },
   { type: "function", function: { name: "mother_trading_status", description: "Lire uniquement la santé de Quant Core et son mode déclaré, sans lire de compte ni passer d'ordre", parameters: { type: "object", properties: {}, additionalProperties: false } } },
   { type: "function", function: { name: "web_search", description: "Rechercher sur Internet en lecture seule et renvoyer les résultats (titre + URL). N'y inclus jamais de secret ni de contenu privé.", parameters: { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: 200 } }, required: ["query"], additionalProperties: false } } },
-  { type: "function", function: { name: "web_fetch", description: "Lire le texte d'une page web publique (http/https uniquement, jamais d'hôte interne ou d'IP privée). Extrait plafonné.", parameters: { type: "object", properties: { url: { type: "string" }, max_chars: { type: "integer", minimum: 500, maximum: 20000 } }, required: ["url"], additionalProperties: false } } },
+  { type: "function", function: { name: "web_fetch", description: "Lire le texte d'une page web publique (http/https uniquement, jamais d'hôte interne ou d'IP privée). Page lue jusqu'à 2 Mo puis extrait textuel plafonné (tronqué avec avertissement si besoin).", parameters: { type: "object", properties: { url: { type: "string" }, max_chars: { type: "integer", minimum: 500, maximum: 30000 } }, required: ["url"], additionalProperties: false } } },
   { type: "function", function: { name: "search_files", description: "Rechercher un motif (regex) dans les fichiers texte du workspace, en lecture seule. Résultats plafonnés.", parameters: { type: "object", properties: { pattern: { type: "string", minLength: 1, maxLength: 200 }, max_results: { type: "integer", minimum: 1, maximum: 100 } }, required: ["pattern"], additionalProperties: false } } },
   { type: "function", function: { name: "workspace_stats", description: "Statistiques du workspace (entrées, tailles), lecture seule.", parameters: { type: "object", properties: {}, additionalProperties: false } } },
   { type: "function", function: { name: "vault_search", description: "Rechercher un motif dans le coffre Obsidian SuperIA-Vault monté localement, en lecture seule.", parameters: { type: "object", properties: { pattern: { type: "string", minLength: 1, maxLength: 200 }, max_results: { type: "integer", minimum: 1, maximum: 100 } }, required: ["pattern"], additionalProperties: false } } },
@@ -234,12 +234,33 @@ export async function webFetch(rawUrl: string, maxChars: number): Promise<string
     if (!res.ok) throw new Error(`HTTP ${res.status} sur ${url.host}`);
     const type = String(res.headers.get("content-type") || "");
     if (!/^(text\/|application\/(json|xml))/i.test(type)) throw new Error(`Contenu non lisible (${type || "type inconnu"}).`);
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength > WEB_FETCH_MAX_BYTES) throw new Error("Page trop volumineuse (> 256 Ko).");
-    let text = new TextDecoder().decode(buf);
-    if (/text\/html/i.test(type)) text = stripHtml(text);
+    // Lecture en flux plafonnée : une grosse page est tronquée, pas refusée.
+    const reader = res.body?.getReader();
+    let raw = "";
+    let truncated = false;
+    if (reader) {
+      const decoder = new TextDecoder();
+      let received = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        raw += decoder.decode(value, { stream: true });
+        received += value.length;
+        if (received >= WEB_FETCH_MAX_BYTES) {
+          truncated = true;
+          await reader.cancel().catch(() => {});
+          break;
+        }
+      }
+      raw += decoder.decode();
+    } else {
+      raw = new TextDecoder().decode(await res.arrayBuffer());
+      truncated = raw.length >= WEB_FETCH_MAX_BYTES;
+    }
+    let text = /text\/html/i.test(type) ? stripHtml(raw) : raw;
     const cap = Math.max(500, Math.min(WEB_FETCH_MAX_CHARS, Number.isFinite(maxChars) ? maxChars : 6000));
-    return text.slice(0, cap);
+    const notice = truncated ? `[page tronquée à ${WEB_FETCH_MAX_BYTES} octets]\n` : "";
+    return notice + text.slice(0, cap);
   } finally {
     clearTimeout(timer);
   }

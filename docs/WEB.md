@@ -139,7 +139,7 @@ Le chat local expose des outils *function calling* aux modèles servis par Ollam
 |---|---|---|
 | `list_files` / `read_file` / `write_file` | workspace du service | realpath anti-`..`, dossiers générés et fichiers sensibles refusés, tailles plafonnées (200 Ko / 100 Ko) |
 | `mother_list_models` / `mother_search_articles` / `mother_trading_status` | rack MU-TH-UR | pont interne, capacités read-only déclarées uniquement |
-| `web_search` / `web_fetch` | Internet | anti-SSRF (http/https, ports 80/443, hôtes internes et IP privées/réservées refusés, résolution DNS vérifiée, pas d'identifiants), timeout 12 s, 256 Ko max, extrait 20 k caractères max, appels journalisés |
+| `web_search` / `web_fetch` | Internet | anti-SSRF (http/https, ports 80/443, hôtes internes et IP privées/réservées refusés, résolution DNS vérifiée, pas d'identifiants), timeout 15 s, lecture en flux plafonnée à 2 Mo (grosse page tronquée avec avertissement, jamais refusée), extrait textuel 30 k caractères max (`max_chars`), appels journalisés |
 | `search_files` | recherche regex dans le workspace | 100 résultats max, saute `node_modules`/`dist`/`backups`/`.git`/fichiers sensibles, fichiers > 200 Ko ignorés |
 | `workspace_stats` | statistiques workspace | lecture seule |
 | `vault_search` | coffre Obsidian monté | lecture seule, mêmes exclusions que `search_files` |
