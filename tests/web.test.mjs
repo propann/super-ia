@@ -434,3 +434,28 @@ test("Ollama chat reports progress before inference returns", async () => {
     await rm(env.root, { recursive: true, force: true });
   }
 });
+
+test("web tools reject private, internal and non-http targets (anti-SSRF)", async () => {
+  const { isPrivateIp, assertPublicHttpUrl } = await import("../dist/web/server.js");
+  assert.equal(isPrivateIp("127.0.0.1"), true);
+  assert.equal(isPrivateIp("10.1.2.3"), true);
+  assert.equal(isPrivateIp("172.16.0.9"), true);
+  assert.equal(isPrivateIp("192.168.1.10"), true);
+  assert.equal(isPrivateIp("169.254.169.254"), true);
+  assert.equal(isPrivateIp("100.64.0.1"), true);
+  assert.equal(isPrivateIp("::1"), true);
+  assert.equal(isPrivateIp("::ffff:10.0.0.1"), true);
+  assert.equal(isPrivateIp("fe80::1"), true);
+  assert.equal(isPrivateIp("8.8.8.8"), false);
+  assert.equal(isPrivateIp("2606:4700:4700::1111"), false);
+  await assert.rejects(() => assertPublicHttpUrl("http://127.0.0.1/"), /privée/i);
+  await assert.rejects(() => assertPublicHttpUrl("http://localhost/"), /interne/i);
+  await assert.rejects(() => assertPublicHttpUrl("http://169.254.169.254/latest/meta-data"), /privée/i);
+  await assert.rejects(() => assertPublicHttpUrl("http://[::1]/"), /privée/i);
+  await assert.rejects(() => assertPublicHttpUrl("http://10.0.0.5/"), /privée/i);
+  await assert.rejects(() => assertPublicHttpUrl("http://example.com:8080/"), /Port/i);
+  await assert.rejects(() => assertPublicHttpUrl("file:///etc/passwd"), /Protocole/i);
+  await assert.rejects(() => assertPublicHttpUrl("ftp://example.com/"), /Protocole/i);
+  await assert.rejects(() => assertPublicHttpUrl("http://user:pass@example.com/"), /identifiants/i);
+  await assert.rejects(() => assertPublicHttpUrl("pas une url"), /URL invalide/i);
+});
