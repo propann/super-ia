@@ -459,3 +459,44 @@ test("web tools reject private, internal and non-http targets (anti-SSRF)", asyn
   await assert.rejects(() => assertPublicHttpUrl("http://user:pass@example.com/"), /identifiants/i);
   await assert.rejects(() => assertPublicHttpUrl("pas une url"), /URL invalide/i);
 });
+
+test("nouveaux outils : calc sandboxé, inbox_save sans écrasement, search_files borné", async () => {
+  const mod = await import("../dist/web/server.js");
+  const { calcSafe, inboxSave, searchFiles } = mod;
+  assert.equal(calcSafe("2+3*4"), "14");
+  assert.equal(calcSafe("(17*6)/2"), "51");
+  assert.throws(() => calcSafe("process.exit(1)"), /refusée/i);
+  assert.throws(() => calcSafe("Math.max(1,2)"), /refusée/i);
+  assert.throws(() => calcSafe("1/0"), /non numérique/i);
+
+  const dir = await mkdtemp(join(tmpdir(), "inbox-"));
+  process.env.SUPERIA_INBOX_DIR = dir;
+  try {
+    const r1 = await inboxSave("Ma note", "# Titre\ncontenu");
+    assert.match(r1, /Inbox\/Ma_note\.md/);
+    const saved = await readFile(join(dir, "Ma_note.md"), "utf8");
+    assert.equal(saved, "# Titre\ncontenu");
+    await assert.rejects(() => inboxSave("Ma note", "autre"), /existe|déjà|création refusée/i);
+    await assert.rejects(() => inboxSave("../escape", "x"), /invalide|refusé/i);
+    await assert.rejects(() => inboxSave("vide", "   "), /vide/i);
+  } finally {
+    delete process.env.SUPERIA_INBOX_DIR;
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  const root = await mkdtemp(join(tmpdir(), "ws-"));
+  try {
+    await mkdir(join(root, "src"), { recursive: true });
+    await writeFile(join(root, "src", "a.ts"), "const TODO_A = 1;\n// rien\n");
+    await writeFile(join(root, "README.md"), "pas de mot clé ici\n");
+    await mkdir(join(root, "node_modules", "x"), { recursive: true });
+    await writeFile(join(root, "node_modules", "x", "b.js"), "TODO_INTERDIT\n");
+    await writeFile(join(root, ".env"), "TODO_SECRET=1\n");
+    const out = JSON.parse(await searchFiles(root, "TODO"));
+    assert.equal(out.matches.length, 1);
+    assert.match(out.matches[0], /src\/a\.ts:1:/);
+    await assert.rejects(() => searchFiles(root, "("), /regex invalide/i);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
