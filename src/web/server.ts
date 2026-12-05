@@ -16,6 +16,7 @@ export interface WebServerOptions {
   controlHome?: string;
   sessionTtlMs?: number;
   readiness?: (root: string) => Promise<ReadinessReport>;
+  requireAuth?: boolean;
 }
 
 export interface RunningWebServer {
@@ -116,8 +117,10 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   const sessionTtlMs = Math.max(60_000, options.sessionTtlMs ?? 8 * 60 * 60_000);
   const sessions = new Map<string, number>();
   let actualPort = requestedPort;
+  const requireAuth = options.requireAuth ?? true;
 
   const authenticated = (request: any): boolean => {
+    if (!requireAuth) return true;
     const bearer = bearerToken(request);
     if (bearer && verifyWebAccessToken(access.token, bearer)) return true;
     const session = parseCookies(request.headers.cookie).superia_session;

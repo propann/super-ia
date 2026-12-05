@@ -49,7 +49,8 @@ export async function handleWebCommand(command: string, args: string[], asJson: 
     throw new Error("Usage : superia web [serve] [--port 3210] | superia web token [--json]");
   }
 
-  const running = await startWebServer({ port: portOption(args) });
+  const requireAuth = !args.includes("--no-auth");
+  const running = await startWebServer({ port: portOption(args), requireAuth });
   const url = `http://${running.host.includes(":") ? `[${running.host}]` : running.host}:${running.port}`;
   if (asJson) console.log(JSON.stringify({ url, host: running.host, port: running.port, tokenPath: running.tokenPath, localOnly: true }, null, 2));
   else {
